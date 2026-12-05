@@ -255,3 +255,6 @@ table.gift{border-collapse:separate;border-spacing:0;width:100%;font-size:14px;t
 .loaded .ld.on b{color:var(--ink)}
 .loaded .ld.on b::before{content:"✓ ";color:#137333}
 .loaded .ld button{flex:none;border:0;background:none;font-size:18px;line-height:1;color:var(--sub);cursor:pointer;padding:2px 4px}
+
+/* イレギュラー出勤・遅番の時刻 */
+.tt td.nm span.irr{color:#b45309;font-weight:700}

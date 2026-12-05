@@ -111,6 +111,11 @@
     return out;
   }
 
+  // C・D列の表示が「休み」などなら休み。時刻が入っている（例：10:00、～12:00、8:15 13:00）のは
+  // イレギュラー出勤・遅番なので出勤として扱い、時刻を名前の下に出す
+  function isOff(s) { return !!s.status && !/\d{1,2}\s*[:：]\s*\d{2}/.test(s.status); }
+  function shiftText(s) { return s.status && !isOff(s) ? '本日 ' + s.status.replace(/\s+/g, ' ') : s.shift; }
+
   function meHTML(plan, me) {
     var names = allNames(plan);
     var opts = '<option value="">名前を選ぶと自分の予定が出ます</option>' + names.map(function (nm) {
@@ -125,7 +130,7 @@
         var s = room.staff.filter(function (x) { return x.name === me; })[0];
         if (!s) return;
         var inner;
-        if (s.status) {
+        if (isOff(s)) {
           inner = '<div class="me-off">' + esc(s.status) + '</div>';
         } else {
           var items = runs(s.tasks).filter(function (r) { return r.t; }).map(function (r) {
@@ -135,7 +140,7 @@
           });
           inner = items.length ? '<div class="me-list">' + items.join('') + '</div>' : '<div class="muted">この作業室での割り当てはありません</div>';
         }
-        blocks.push('<div class="me-block"><div class="room-name">' + pair[0] + '　<span style="font-weight:400">' + esc(s.shift) + '</span></div>' + inner + '</div>');
+        blocks.push('<div class="me-block"><div class="room-name">' + pair[0] + '　<span style="font-weight:400">' + esc(shiftText(s)) + '</span></div>' + inner + '</div>');
       });
       body = blocks.length ? blocks.join('') : '<div class="muted" style="margin-top:8px">この日の指示書に名前がありません</div>';
     }
@@ -144,14 +149,14 @@
   }
 
   function timetableHTML(room, me) {
-    var working = room.staff.filter(function (s) { return !s.status; });
-    var off = room.staff.filter(function (s) { return s.status; });
+    var working = room.staff.filter(function (s) { return !isOff(s); });
+    var off = room.staff.filter(function (s) { return isOff(s); });
     var head = '<tr><th class="nm"></th>' + room.slots.map(function (s) { return '<th>' + esc(s) + '</th>'; }).join('') + '</tr>';
     var rows = working.map(function (s) {
       var cells = runs(s.tasks).map(function (r) {
         return '<td class="slot" colspan="' + r.n + '">' + (r.t ? chip(r.t) : '') + '</td>';
       }).join('');
-      return '<tr' + (s.name === me ? ' class="me"' : '') + '><td class="nm"><b>' + esc(s.name) + '</b><span>' + esc(s.shift) + '</span></td>' + cells + '</tr>';
+      return '<tr' + (s.name === me ? ' class="me"' : '') + '><td class="nm"><b>' + esc(s.name) + '</b><span' + (shiftText(s) !== s.shift ? ' class="irr"' : '') + '>' + esc(shiftText(s)) + '</span></td>' + cells + '</tr>';
     }).join('');
     var offHtml = '';
     if (off.length) {
