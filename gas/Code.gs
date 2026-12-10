@@ -851,6 +851,7 @@ var DEFAULT_CONTACT_CHANNEL = 'C03M65XJAFM';
 var DEFAULT_SHIFT_SHEET_ID = '1_jq2tl3Wfx61p-J3EvfeHOQwIh1B5Qo5KP8UCCfPnVQ';
 var CONTACT_FROM = '石田明', CONTACT_TO = '竹山朗';   // シフト表のこの2人の間（両端を含む）を一覧にする
 var CONTACT_TYPES = ['報告', '連絡', '相談'];
+var CONTACT_EXTRA = ['塚越　涼'];   // シフト表の範囲外でも一覧の一番下に出す名前（テスト・確認用）
 
 function contactResponse_(p) {
   var result;
@@ -944,6 +945,7 @@ function listContactMembers_() {
     if (!v || /^[\d０-９]+$/.test(v) || /タイミー|計画|人数|合計/.test(v)) continue;
     if (out.indexOf(v) < 0) out.push(v);
   }
+  CONTACT_EXTRA.forEach(function (n) { if (out.indexOf(n) < 0) out.push(n); });
   cache.put('contact_members', JSON.stringify(out), 3600);
   return out;
 }
