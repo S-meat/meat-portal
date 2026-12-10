@@ -258,3 +258,12 @@ table.gift{border-collapse:separate;border-spacing:0;width:100%;font-size:14px;t
 
 /* イレギュラー出勤・遅番の時刻 */
 .tt td.nm span.irr{color:#b45309;font-weight:700}
+
+/* 社員への連絡 */
+.c-input{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+textarea.c-input{resize:vertical;min-height:140px;line-height:1.6}
+.c-type{max-width:none}
+/* タブが6つになったので、スマホでは3つずつ2段に並べる */
+@media (max-width:640px){#tabs{display:grid;grid-template-columns:repeat(3,1fr)}#tabs button{font-size:12px;padding:8px 2px}}
+.force-mobile #tabs{display:grid;grid-template-columns:repeat(3,1fr)}
+.force-mobile #tabs button{font-size:12px;padding:8px 2px}

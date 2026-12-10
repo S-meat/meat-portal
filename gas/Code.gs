@@ -8,6 +8,8 @@
  *   SLACK_CHANNEL     … 投稿先チャンネルID（#110 = C05G46NECKV）
  *   APP_URL           … 共有アプリのURL（Slack投稿のリンク用）
  *   UPDATE_NOTIFY     … 取り込み時の更新通知を止めるときだけ 0 にする（未設定＝通知する）
+ *   CONTACT_CHANNEL   … 「社員への連絡」の投稿先チャンネルID（未設定は #102 = C03M65XJAFM）
+ *   SHIFT_SHEET_ID    … 名前の一覧を読むシフト表（未設定は 希望休アプリと同じスプレッドシート）
  *   SLACK_DAY_OFFSET  … 6:50の投稿で何日後の予定を出すか（0=当日 / 1=翌日、未設定は0）
  *   VIEW_KEY          … 閲覧用の合言葉（アプリを開くときに入力。未設定なら合言葉なしで開ける）
  *   SHARE_CHANNEL     … 「本日の共有」まとめが投稿されるチャンネル（未設定は #110 = C05G46NECKV）
@@ -28,6 +30,7 @@ var WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 function doPost(e) {
   var p = (e && e.parameter) || {};
   var result;
+  if (p.kind === 'contact') return contactResponse_(p);
   try {
     var pin = PropertiesService.getScriptProperties().getProperty('UPLOAD_PIN');
     if (!pin || String(p.pin) !== String(pin)) throw new Error('暗証番号が違います');
@@ -85,6 +88,8 @@ function doGet(e) {
       body = getShare_(p.date || '');
     } else if (action === 'gift') {
       body = { ok: true, gift: loadGift_() };
+    } else if (action === 'members') {
+      body = { ok: true, members: listContactMembers_() };
     } else if (action === 'notes') {
       body = { ok: true, notes: listShureiNotes_(Number(p.days || 4)) };
     } else if (action === 'pdf') {
@@ -837,4 +842,114 @@ function postLatestUpdateNotice() {
   if (gift) items.push({ kind: 'gift' });
   Logger.log(buildUpdateNotice_(items, gift ? new Date(gift.updatedAt) : null));
   postUpdateNotice_(items, gift ? new Date(gift.updatedAt) : null);
+}
+
+// ============================================================
+//  社員への連絡（パート・アルバイト → Slack #102）
+// ============================================================
+var DEFAULT_CONTACT_CHANNEL = 'C03M65XJAFM';
+var DEFAULT_SHIFT_SHEET_ID = '1_jq2tl3Wfx61p-J3EvfeHOQwIh1B5Qo5KP8UCCfPnVQ';
+var CONTACT_FROM = '石田明', CONTACT_TO = '竹山朗';   // シフト表のこの2人の間（両端を含む）を一覧にする
+var CONTACT_TYPES = ['報告', '連絡', '相談'];
+
+function contactResponse_(p) {
+  var result;
+  try {
+    if (!authOk_(p.key)) throw new Error('合言葉が違います。アプリを開き直してください');
+    var name = String(p.name || '').replace(/\s+/g, ' ').trim();
+    var text = String(p.text || '').replace(/\r\n?/g, '\n').trim();
+    var type = CONTACT_TYPES.indexOf(p.type) >= 0 ? p.type : '';
+    if (!name) throw new Error('名前を選んでください');
+    if (!text) throw new Error('内容を入力してください');
+    if (text.length > 1000) throw new Error('内容は1000文字までにしてください');
+    var members = listContactMembers_();
+    var norm = function (v) { return String(v).replace(/[\s　]/g, ''); };
+    var hit = members.filter(function (m) { return norm(m) === norm(name); })[0];
+    if (!hit) throw new Error('名前が一覧にありません。選び直してください');
+    // 二重送信防止（同じ人・同じ内容を1分以内に受けたら投稿しない）
+    var cache = CacheService.getScriptCache();
+    var dupKey = 'contact_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, hit + '|' + text, Utilities.Charset.UTF_8));
+    if (!cache.get(dupKey)) {
+      postContact_(hit, type, text);
+      cache.put(dupKey, '1', 60);
+    }
+    result = { ok: true, kind: 'contact' };
+  } catch (err) {
+    result = { ok: false, kind: 'contact', error: String(err && err.message || err) };
+  }
+  var html = '<script>try{window.top.postMessage(' + JSON.stringify({ meatPortal: result }) +
+    ',"*");}catch(e){}</script>' + (result.ok ? '送信しました' : 'エラー：' + result.error);
+  return HtmlService.createHtmlOutput(html);
+}
+
+function slackEsc_(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+
+function postContact_(name, type, text) {
+  var props = PropertiesService.getScriptProperties();
+  var token = props.getProperty('SLACK_BOT_TOKEN');
+  if (!token) throw new Error('送信の設定ができていません（担当者に連絡してください）');
+  var channel = props.getProperty('CONTACT_CHANNEL') || DEFAULT_CONTACT_CHANNEL;
+  var now = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'M/d HH:mm');
+  var body = ':memo: *社員への連絡*' + (type ? '【' + type + '】' : '') + '\n' +
+    '*' + slackEsc_(name) + '* さんより（' + now + '・MEAT LINK）\n' +
+    slackEsc_(text).split('\n').map(function (l) { return '>' + l; }).join('\n');
+  var payload = { channel: channel, text: body, unfurl_links: false };
+  var res = slackCall_('chat.postMessage', token, payload);
+  if (!res.ok && res.error === 'not_in_channel') {
+    slackCall_('conversations.join', token, { channel: channel });
+    res = slackCall_('chat.postMessage', token, payload);
+  }
+  if (!res.ok) {
+    Logger.log('社員への連絡の投稿に失敗：' + JSON.stringify(res));
+    throw new Error('Slackに送れませんでした（' + res.error + '）。担当者に連絡してください');
+  }
+}
+
+function slackCall_(method, token, payload) {
+  var r = UrlFetchApp.fetch('https://slack.com/api/' + method, {
+    method: 'post',
+    contentType: 'application/json; charset=utf-8',
+    headers: { Authorization: 'Bearer ' + token },
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true
+  });
+  try { return JSON.parse(r.getContentText()); } catch (e) { return { ok: false, error: 'http_' + r.getResponseCode() }; }
+}
+
+/** シフト表（今月のタブ）のB列から、石田明さん〜竹山朗さんの名前を上から順に取り出す */
+function listContactMembers_() {
+  var cache = CacheService.getScriptCache();
+  var hit = cache.get('contact_members');
+  if (hit) return JSON.parse(hit);
+  var props = PropertiesService.getScriptProperties();
+  var ss = SpreadsheetApp.openById(props.getProperty('SHIFT_SHEET_ID') || DEFAULT_SHIFT_SHEET_ID);
+  var sh = null, d = new Date();
+  for (var i = 0; i < 3 && !sh; i++) {   // 今月 → 先月 → 先々月 の順で探す
+    var t = new Date(d.getFullYear(), d.getMonth() - i, 1);
+    sh = ss.getSheetByName(t.getFullYear() + '年' + (t.getMonth() + 1) + '月');
+  }
+  if (!sh) throw new Error('シフト表が見つかりません');
+  var vals = sh.getRange(1, 2, Math.min(sh.getLastRow(), 120), 1).getDisplayValues();
+  var norm = function (v) { return String(v).replace(/[\s　]/g, ''); };
+  var start = -1, end = -1;
+  for (var r = 0; r < vals.length; r++) {
+    var n = norm(vals[r][0]);
+    if (n === CONTACT_FROM && start < 0) start = r;
+    if (n === CONTACT_TO) end = r;
+  }
+  if (start < 0 || end < start) throw new Error('シフト表に名前の範囲が見つかりません');
+  var out = [];
+  for (var k = start; k <= end; k++) {
+    var v = String(vals[k][0]).replace(/\n/g, ' ').replace(/[\s　]+/g, '　').trim();
+    if (!v || /^[\d０-９]+$/.test(v) || /タイミー|計画|人数|合計/.test(v)) continue;
+    if (out.indexOf(v) < 0) out.push(v);
+  }
+  cache.put('contact_members', JSON.stringify(out), 3600);
+  return out;
+}
+
+/** エディタで実行：名前の一覧を確認する（Slackには投稿しない） */
+function testContactMembers() {
+  CacheService.getScriptCache().remove('contact_members');
+  Logger.log(listContactMembers_().join(' / '));
 }

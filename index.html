@@ -28,6 +28,7 @@
     <button role="tab" data-tab="plan"><span class="long">明日の作業予定</span><span class="short">明日の予定</span></button>
     <button role="tab" data-tab="share"><span class="long">本日の共有</span><span class="short">本日の共有</span></button>
     <button role="tab" data-tab="kaizen">現場改善</button>
+    <button role="tab" data-tab="contact"><span class="long">社員への連絡</span><span class="short">社員へ連絡</span></button>
     <button role="tab" data-tab="shift">シフト変更</button>
     <button role="tab" data-tab="kyuka">希望休</button>
   </nav>
@@ -61,6 +62,37 @@
   </div>
 </main>
 
+<!-- 社員への連絡（パート・アルバイト → Slack #102） -->
+<main class="view" id="view-contact">
+  <div class="wrap">
+    <div class="card">
+      <h2><span class="num">TALK</span>社員への連絡</h2>
+      <p class="muted" style="margin:0">ちょっとした気付き、困ったこと、相談したいことなど、社員に伝えたいことを気軽に送れます。<br>送った内容は、社員が使用している情報共有ツール「Slack」に送信されます。（改善の提案は「現場改善」へ）</p>
+    </div>
+    <div class="card">
+      <h2><span class="num">01</span>名前</h2>
+      <select id="cName" class="c-input"><option value="">読み込み中…</option></select>
+      <h2 style="margin-top:18px"><span class="num">02</span>種類<span class="muted" style="font-weight:400">（えらばなくてもOK）</span></h2>
+      <div class="seg small c-type" id="cType">
+        <button type="button" data-type="報告">報告</button>
+        <button type="button" data-type="連絡">連絡</button>
+        <button type="button" data-type="相談">相談</button>
+      </div>
+      <h2 style="margin-top:18px"><span class="num">03</span>内容</h2>
+      <textarea id="cText" class="c-input" rows="6" maxlength="1000" placeholder="例）〇〇のラベルが少なくなっています／△△のやり方がわからないので教えてほしいです"></textarea>
+      <div class="muted" style="text-align:right;font-size:12px"><span id="cCount">0</span> / 1000</div>
+      <button class="btn primary" id="cSend" style="width:100%;margin-top:10px">送信する</button>
+      <div id="cMsg"></div>
+    </div>
+  </div>
+  <form id="cForm" method="post" target="cFrame" style="display:none">
+    <input type="hidden" name="kind" value="contact">
+    <input type="hidden" name="key"><input type="hidden" name="name">
+    <input type="hidden" name="type"><input type="hidden" name="text">
+  </form>
+  <iframe name="cFrame" style="display:none" title="送信用"></iframe>
+</main>
+
 <!-- 既存アプリ（iframe） -->
 <section class="frame-view" id="view-kaizen" data-link="kaizen" data-title="現場改善フォーム"></section>
 <section class="frame-view" id="view-shift" data-link="shift" data-title="シフト変更申請"></section>
@@ -72,8 +104,8 @@
 (function () {
   'use strict';
   var CFG = window.PORTAL_CONFIG || {};
-  var TABS = ['plan', 'share', 'kaizen', 'shift', 'kyuka'];
-  var PAGE_TABS = { plan: 1, share: 1 };
+  var TABS = ['plan', 'share', 'kaizen', 'contact', 'shift', 'kyuka'];
+  var PAGE_TABS = { plan: 1, share: 1, contact: 1 };
   var store = {
     get: function (k) { try { return localStorage.getItem('meatPortal.' + k) || ''; } catch (e) { return ''; } },
     set: function (k, v) { try { localStorage.setItem('meatPortal.' + k, v); } catch (e) {} }
@@ -97,6 +129,7 @@
     document.body.style.overflow = PAGE_TABS[name] ? '' : 'hidden';
     if (!PAGE_TABS[name]) loadFrame(document.getElementById('view-' + name));
     if (name === 'share' && !shareLoaded) loadShare('');
+    if (name === 'contact') loadMembers();
     if (location.hash.slice(1) !== name) history.replaceState(null, '', '#' + name);
     syncHead();
   }
@@ -175,9 +208,9 @@
 
   // ---------- お知らせ（流れる文字）：until の日まで表示し、翌日から自動で消える ----------
   var ANNOUNCE = {
-    text: '1週間のギフト予定が見られるようになりました！「明日の予定」→「ギフト」をタップ',
-    until: '2026-11-29',
-    section: 'gift'
+    text: '「社員への連絡」ができるようになりました！ちょっとした気付きや困ったこと、相談を気軽に送ってください（ここをタップ）',
+    until: '2026-12-17',
+    tab: 'contact'
   };
   (function () {
     var t = new Date(), today = t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) + '-' + ('0' + t.getDate()).slice(-2);
@@ -186,12 +219,74 @@
     document.getElementById('tickerTxt').textContent = ANNOUNCE.text;
     el.hidden = false;
     el.onclick = function () {
+      if (ANNOUNCE.tab && ANNOUNCE.tab !== 'plan') { openTab(ANNOUNCE.tab); window.scrollTo(0, 0); return; }
       store.set('section', ANNOUNCE.section);
       openTab('plan');
       load(current);
       window.scrollTo(0, 0);
     };
   })();
+
+  // ---------- 社員への連絡 ----------
+  var membersLoaded = false, cType = '', cWaiting = null;
+  var cName = document.getElementById('cName'), cText = document.getElementById('cText');
+  function cMsg(type, html) { document.getElementById('cMsg').innerHTML = html ? '<div class="msg ' + type + '">' + html + '</div>' : ''; }
+  function loadMembers() {
+    if (membersLoaded || !CFG.GAS_URL) return;
+    membersLoaded = true;
+    jsonp(CFG.GAS_URL + '?action=members').then(function (r) {
+      if (!r || !r.ok) throw new Error(r && r.error || '読み込めませんでした');
+      var me = store.get('contactName');
+      cName.innerHTML = '<option value="">名前を選んでください</option>' + r.members.map(function (n) {
+        return '<option' + (n === me ? ' selected' : '') + '>' + PlanView.esc(n) + '</option>';
+      }).join('');
+    }).catch(function (err) {
+      membersLoaded = false;
+      cName.innerHTML = '<option value="">読み込めませんでした</option>';
+      cMsg('err', '名前の一覧を読み込めませんでした。開き直してください。（' + PlanView.esc(err.message || '') + '）');
+    });
+  }
+  [].forEach.call(document.querySelectorAll('#cType button'), function (b) {
+    b.onclick = function () {
+      cType = cType === b.getAttribute('data-type') ? '' : b.getAttribute('data-type');
+      [].forEach.call(document.querySelectorAll('#cType button'), function (x) { x.setAttribute('aria-selected', x.getAttribute('data-type') === cType); });
+    };
+  });
+  cText.addEventListener('input', function () { document.getElementById('cCount').textContent = cText.value.length; });
+  window.addEventListener('message', function (e) {
+    var d = e.data && e.data.meatPortal;
+    if (!d || d.kind !== 'contact' || !cWaiting) return;
+    cDone(d);
+  });
+  function cDone(d) {
+    clearTimeout(cWaiting); cWaiting = null;
+    var btn = document.getElementById('cSend');
+    btn.disabled = false; btn.textContent = '送信する';
+    if (d.ok) {
+      cText.value = ''; document.getElementById('cCount').textContent = '0';
+      cType = ''; [].forEach.call(document.querySelectorAll('#cType button'), function (x) { x.setAttribute('aria-selected', 'false'); });
+      cMsg('ok', '<b>送信しました。</b>社員が確認します。ありがとうございます！');
+    } else {
+      cMsg('err', '送信できませんでした：' + PlanView.esc(d.error || ''));
+    }
+  }
+  document.getElementById('cSend').onclick = function () {
+    if (cWaiting) return;
+    var name = cName.value, text = cText.value.trim();
+    if (!name) { cMsg('err', '名前を選んでください'); return; }
+    if (!text) { cMsg('err', '内容を入力してください'); return; }
+    store.set('contactName', name);
+    var f = document.getElementById('cForm');
+    f.action = CFG.GAS_URL;
+    var el = f.elements; el.key.value = store.get('key'); el.name.value = name; el.type.value = cType; el.text.value = text;
+    var btn = document.getElementById('cSend');
+    btn.disabled = true; btn.textContent = '送信中…';
+    cMsg('', '');
+    cWaiting = setTimeout(function () {
+      cDone({ ok: false, error: '返事がありません。電波の良い場所でもう一度お試しください（届いている場合もあります）' });
+    }, 20000);
+    f.submit();
+  };
 
   // ---------- ギフト予定 ----------
   var giftData = null, giftPromise = null;
