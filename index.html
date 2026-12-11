@@ -27,8 +27,8 @@
   <nav class="seg" role="tablist" id="tabs">
     <button role="tab" data-tab="plan"><span class="long">明日の作業予定</span><span class="short">明日の予定</span></button>
     <button role="tab" data-tab="share"><span class="long">本日の共有</span><span class="short">本日の共有</span></button>
-    <button role="tab" data-tab="kaizen">現場改善</button>
     <button role="tab" data-tab="contact"><span class="long">社員への連絡</span><span class="short">社員へ連絡</span></button>
+    <button role="tab" data-tab="kaizen">現場改善</button>
     <button role="tab" data-tab="shift">シフト変更</button>
     <button role="tab" data-tab="kyuka">希望休</button>
   </nav>
@@ -104,7 +104,7 @@
 (function () {
   'use strict';
   var CFG = window.PORTAL_CONFIG || {};
-  var TABS = ['plan', 'share', 'kaizen', 'contact', 'shift', 'kyuka'];
+  var TABS = ['plan', 'share', 'contact', 'kaizen', 'shift', 'kyuka'];
   var PAGE_TABS = { plan: 1, share: 1, contact: 1 };
   var store = {
     get: function (k) { try { return localStorage.getItem('meatPortal.' + k) || ''; } catch (e) { return ''; } },
