@@ -267,3 +267,24 @@ textarea.c-input{resize:vertical;min-height:140px;line-height:1.6}
 @media (max-width:640px){#tabs{display:grid;grid-template-columns:repeat(3,1fr)}#tabs button{font-size:12px;padding:8px 2px}}
 .force-mobile #tabs{display:grid;grid-template-columns:repeat(3,1fr)}
 .force-mobile #tabs button{font-size:12px;padding:8px 2px}
+
+/* 直営（期間限定） */
+.ck-notes{display:grid;gap:6px;margin:0 0 10px;font-size:12px;line-height:1.45}
+.ck-notes div{background:var(--note-bg);border:1px solid var(--note-line);border-radius:10px;padding:6px 9px}
+.ck-notes div.w{background:var(--warn-bg);border-color:#f3b8b2}
+.ck-notes b{margin-right:6px}
+.ck-chips{display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:2px 0 8px;margin:0 -16px;padding-left:16px;padding-right:16px}
+.ck-chips button{flex:none;min-width:52px;border:1px solid var(--line);background:#fff;border-radius:10px;padding:5px 6px;font-size:14px;font-weight:700;cursor:pointer;line-height:1.15}
+.ck-chips button small{display:block;font-size:10px;color:var(--sub);font-weight:600}
+.ck-chips button.sat small{color:#1d4ed8}.ck-chips button.sun small{color:#b42318}
+.ck-chips button i{display:block;font-style:normal;font-size:9px;color:var(--warn);min-height:11px}
+.ck-chips button[aria-selected="true"]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.ck-chips button[aria-selected="true"] small,.ck-chips button[aria-selected="true"] i{color:#fff}
+.ck-chips button:disabled{opacity:.4;cursor:default}
+.ck-sum{font-size:13px;margin:2px 0 6px}
+table.ck{table-layout:auto}
+.ck .gn{width:auto;min-width:140px}
+.ck th.q,.ck td.q{min-width:42px}
+.ck tr.ck-cat td{background:var(--soft);font-size:12px;font-weight:700;padding:5px 8px;position:sticky;left:0}
+.ck tr.ck-off td.gn b{color:var(--warn)}
+.ck td.ck-t{background:#fffaf0}

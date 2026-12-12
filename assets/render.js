@@ -269,18 +269,82 @@
       '<p class="muted" style="margin:8px 0 0">単位：ヒレ＝本、ロース切身・味噌＝枚、しゃぶ・スライス＝パック</p></div>';
   }
 
+
+  // ---------- 直営（期間限定）：年末年始の直営店納品一覧 ----------
+  var CHOKUEI_UNTIL = '2027-01-07';   // この日を過ぎるとタブが自動で消える
+  var CK_STORES = ['JR川越店', '川越店', '西武店', '浦和店', '池袋'];
+  var CK_CATS = ['原料肉（本・kg）', 'しゃぶしゃぶ', 'スライス・焼肉', '切り落とし・挽肉', 'セット・切身・ブロック', '焼豚', '内臓・モツ', '味噌漬け', 'ハンバーグ'];
+  function chokueiOn() { return ymd(new Date()) <= CHOKUEI_UNTIL; }
+  function ckDefaultDate(ck) {
+    var t = ymd(new Date()), ds = ckDates(ck);
+    for (var i = 0; i < ds.length; i++) if (ds[i] >= t) return ds[i];
+    return ds.length ? ds[ds.length - 1] : '';
+  }
+  function ckDates(ck) {
+    return ck.dates.filter(function (d) { return ck.items.some(function (o) { return o.q[d]; }); });
+  }
+  function chokueiHTML(ck, state, cur) {
+    if (state === 'loading') return '<div class="card"><div class="empty">直営の納品予定を読み込み中…</div></div>';
+    if (!ck || !ck.items || !ck.items.length) return '<div class="card"><div class="empty"><b style="font-size:15px;color:var(--ink)">直営の納品予定はまだありません</b></div></div>';
+    var notes = '<div class="ck-notes">' +
+      '<div><b>チルド納品</b>12/25〜1/7納品分はすべてチルド原料</div>' +
+      '<div class="w"><b>内臓 納品なし</b>12/26〜1/6（レバー・カシラは12/25と1/7だけ）※らくらく上モツ・並モツは毎日あり</div>' +
+      '<div><b>納品なし</b>1/1は全店／池袋は1/2も</div></div>';
+    var chips = '<div class="ck-chips">' + ck.dates.map(function (d) {
+      var has = ck.items.some(function (o) { return o.q[d]; });
+      var a = d.split('-'), wk = WEEK[new Date(+a[0], +a[1] - 1, +a[2]).getDay()];
+      var tag = !has ? '休' : (d.slice(5) === '12-29' || d.slice(5) === '12-30') ? 'ピーク' : (d.slice(5) === '12-25' || d.slice(5) === '01-07') ? '内臓あり' : '';
+      return '<button type="button"' + (has ? ' data-ck="' + d + '"' : ' disabled') + ' aria-selected="' + (d === cur) + '" class="' + (wk === '土' ? 'sat' : wk === '日' ? 'sun' : '') + '">' +
+        (+a[1]) + '/' + (+a[2]) + '<small>' + wk + '</small><i>' + tag + '</i></button>';
+    }).join('') + '</div>';
+    var rows = ck.items.filter(function (o) { return o.q[cur]; });
+    var map = {}, order = [];
+    rows.forEach(function (o) {
+      var k = o.cat + '|' + o.item;
+      if (!map[k]) { map[k] = { cat: o.cat, item: o.item, unit: o.unit, s: {} }; order.push(k); }
+      map[k].s[o.store] = o.q[cur];
+    });
+    var stores = CK_STORES.filter(function (s) { return rows.some(function (o) { return o.store === s; }); });
+    var cats = CK_CATS.concat(order.map(function (k) { return map[k].cat; }).filter(function (c, i, a) { return CK_CATS.indexOf(c) < 0 && a.indexOf(c) === i; }));
+    var head = '<tr><th class="gn">品名</th>' + stores.map(function (s) { return '<th class="q">' + esc(s.replace('店', '')) + '</th>'; }).join('') + '<th class="q">合計</th></tr>';
+    var body = cats.map(function (c) {
+      var its = order.filter(function (k) { return map[k].cat === c; });
+      if (!its.length) return '';
+      return '<tr class="ck-cat"><td colspan="' + (stores.length + 2) + '">' + esc(c) + '</td></tr>' + its.map(function (k) {
+        var it = map[k], t = 0, off = /レバー|カシラ/.test(it.item);
+        return '<tr' + (off ? ' class="ck-off"' : '') + '><td class="gn"><b>' + esc(it.item) + '</b><span>' + esc(it.unit === 'P' ? 'パック' : it.unit) + '</span></td>' +
+          stores.map(function (s) { var v = it.s[s]; if (v) t += v; return '<td class="q">' + (v ? '<b>' + n1(v) + '</b>' : '<span class="z">–</span>') + '</td>'; }).join('') +
+          '<td class="q ck-t"><b>' + n1(t) + '</b></td></tr>';
+      }).join('');
+    }).join('');
+    var a = cur.split('-');
+    var none = CK_STORES.filter(function (s) { return stores.indexOf(s) < 0; });
+    return '<div class="card"><div class="toolbar"><h2 style="margin:0"><span class="num">直営</span>年末年始 直営店納品（期間限定）</h2><span class="muted">納品日ごと</span></div>' +
+      notes + chips +
+      '<div class="ck-sum"><b>' + (+a[1]) + '/' + (+a[2]) + ' 納品分</b>　' + order.length + '品目' + (none.length ? '　<span class="muted">納品なし：' + esc(none.join('・')) + '</span>' : '') + '</div>' +
+      '<div class="gift-scroll"><table class="gift ck"><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>' +
+      '<p class="muted" style="margin:8px 0 0">追加・キャンセルは期間中も2日前まで。変更があればこの表も更新します。</p></div>';
+  }
+
   // ---------- 本体 ----------
   var SECTIONS = [['pack', '精肉パック'], ['naizo', '内臓作業室'], ['today', '当日分'], ['next', '翌日分'], ['gift', 'ギフト']];
+  if (chokueiOn()) SECTIONS.push(['chokuei', '直営（期間限定）']);
 
   function render(el, plan, opt) {
     opt = opt || {};
-    var state = { sec: opt.section || 'pack', me: opt.me || '', zero: false, gift: opt.gift || null, giftState: opt.gift ? 'done' : 'loading' };
+    var state = { sec: opt.section || 'pack', me: opt.me || '', zero: false, gift: opt.gift || null, giftState: opt.gift ? 'done' : 'loading',
+      ck: opt.chokuei || null, ckState: opt.chokuei ? 'done' : 'loading', ckDate: '' };
+    if (state.sec === 'chokuei' && !chokueiOn()) state.sec = 'pack';
 
     function draw() {
       var body;
       if (state.sec === 'naizo') body = naizoHTML(plan, state.me, state.zero);
       else if (state.sec === 'pack') body = packHTML(plan, state.me);
       else if (state.sec === 'gift') body = giftHTML(state.gift, state.giftState);
+      else if (state.sec === 'chokuei') {
+        if (state.ck && !state.ckDate) state.ckDate = ckDefaultDate(state.ck);
+        body = chokueiHTML(state.ck, state.ckState, state.ckDate);
+      }
       else if (state.sec === 'today') body = summaryHTML(plan.today, '当日分', state.zero);
       else body = summaryHTML(plan.next, '翌日分', state.zero);
 
@@ -297,12 +361,16 @@
       [].forEach.call(el.querySelectorAll('[data-sec]'), function (b) {
         b.onclick = function () { state.sec = b.getAttribute('data-sec'); if (opt.onSection) opt.onSection(state.sec); draw(); };
       });
+      [].forEach.call(el.querySelectorAll('[data-ck]'), function (b) {
+        b.onclick = function () { state.ckDate = b.getAttribute('data-ck'); draw(); };
+      });
       var z = el.querySelector('[data-zero]');
       if (z) z.onchange = function () { state.zero = z.checked; draw(); };
     }
     draw();
     return {
-      setGift: function (g) { state.gift = g; state.giftState = 'done'; if (state.sec === 'gift') draw(); }
+      setGift: function (g) { state.gift = g; state.giftState = 'done'; if (state.sec === 'gift') draw(); },
+      setChokuei: function (c) { state.ck = c; state.ckState = 'done'; if (state.sec === 'chokuei') draw(); }
     };
   }
 
@@ -357,5 +425,5 @@
       (more ? '<div class="shurei-more"><span>前の終礼ノート：</span>' + more + '</div>' : '') + '</div>';
   }
 
-  root.PlanView = { render: render, giftHTML: giftHTML, renderShare: renderShare, renderNotes: renderNotes, jpDate: jpDate, relDay: relDay, esc: esc };
+  root.PlanView = { render: render, giftHTML: giftHTML, chokueiHTML: chokueiHTML, chokueiOn: chokueiOn, renderShare: renderShare, renderNotes: renderNotes, jpDate: jpDate, relDay: relDay, esc: esc };
 })(window);

@@ -207,20 +207,26 @@
   }
 
   // ---------- お知らせ（流れる文字）：until の日まで表示し、翌日から自動で消える ----------
-  var ANNOUNCE = {
-    text: '「社員への連絡」ができるようになりました！ちょっとした気付きや困ったこと、相談を気軽に送ってください（ここをタップ）',
-    until: '2026-12-17',
-    tab: 'contact'
-  };
+  // 複数あるときは1周ごとに順番に切り替え。tab＝開くタブ／section＝「明日の作業予定」内の区分
+  var ANNOUNCES = [
+    { text: '年末年始の直営店納品（12/25〜1/7）を「明日の作業予定」→「直営（期間限定）」に載せました（ここをタップ）',
+      until: '2026-12-19', tab: 'plan', section: 'chokuei' },
+    { text: '「社員への連絡」ができるようになりました！ちょっとした気付きや困ったこと、相談を気軽に送ってください（ここをタップ）',
+      until: '2026-12-17', tab: 'contact' }
+  ];
   (function () {
     var t = new Date(), today = t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) + '-' + ('0' + t.getDate()).slice(-2);
-    if (!ANNOUNCE.text || today > ANNOUNCE.until) return;
-    var el = document.getElementById('ticker');
-    document.getElementById('tickerTxt').textContent = ANNOUNCE.text;
+    var list = ANNOUNCES.filter(function (a) { return a.text && today <= a.until; });
+    if (!list.length) return;
+    var el = document.getElementById('ticker'), txt = document.getElementById('tickerTxt'), idx = 0;
+    function show() { txt.textContent = list[idx].text; }
+    show();
     el.hidden = false;
+    if (list.length > 1) txt.addEventListener('animationiteration', function () { idx = (idx + 1) % list.length; show(); });
     el.onclick = function () {
-      if (ANNOUNCE.tab && ANNOUNCE.tab !== 'plan') { openTab(ANNOUNCE.tab); window.scrollTo(0, 0); return; }
-      store.set('section', ANNOUNCE.section);
+      var a = list[idx];
+      if (a.tab && a.tab !== 'plan') { openTab(a.tab); window.scrollTo(0, 0); return; }
+      if (a.section) store.set('section', a.section);
       openTab('plan');
       load(current);
       window.scrollTo(0, 0);
@@ -298,6 +304,16 @@
     return giftPromise;
   }
 
+  // ---------- 直営（期間限定） ----------
+  var ckData = null, ckPromise = null;
+  function loadChokuei() {
+    if (!CFG.GAS_URL || !PlanView.chokueiOn()) return Promise.resolve(null);
+    if (!ckPromise) ckPromise = jsonp(CFG.GAS_URL + '?action=chokuei').then(function (r) {
+      ckData = (r && r.ok) ? r.chokuei : null; return ckData;
+    }).catch(function () { ckPromise = null; return null; });
+    return ckPromise;
+  }
+
   // ---------- 合言葉 ----------
   function showKey(el, message, retry) {
     el.innerHTML = '<div class="card keycard"><h2><span class="num">KEY</span>合言葉を入力してください</h2>' +
@@ -333,10 +349,12 @@
         me: store.get('me'),
         section: store.get('section') || 'pack',
         gift: giftData,
+        chokuei: ckData,
         onMeChange: function (v) { store.set('me', v); },
         onSection: function (v) { store.set('section', v); }
       });
       if (!giftData) loadGift().then(function (g) { view.setGift(g); });
+      if (!ckData) loadChokuei().then(function (c) { view.setChokuei(c); });
     }).catch(function (err) {
       planEl.innerHTML = '<div class="state"><b>読み込めませんでした</b>' + PlanView.esc(err.message) +
         '<br><br><button class="btn sub" id="retry">再読み込み</button></div>';

@@ -88,6 +88,8 @@ function doGet(e) {
       body = getShare_(p.date || '');
     } else if (action === 'gift') {
       body = { ok: true, gift: loadGift_() };
+    } else if (action === 'chokuei') {
+      body = { ok: true, chokuei: loadChokuei_() };
     } else if (action === 'members') {
       body = { ok: true, members: listContactMembers_() };
     } else if (action === 'notes') {
@@ -954,4 +956,30 @@ function listContactMembers_() {
 function testContactMembers() {
   CacheService.getScriptCache().remove('contact_members');
   Logger.log(listContactMembers_().join(' / '));
+}
+
+// ============================================================
+//  直営（期間限定）：シート「chokuei」から読み出し
+//    1行目：店舗｜カテゴリ｜品名｜単位｜納品日(yyyy-MM-dd)…
+//    2行目以降：数量（空欄＝なし）。数量の追加・変更はシートを直接書き換え
+// ============================================================
+var CHOKUEI_SHEET = 'chokuei';
+function loadChokuei_() {
+  var sh = spreadsheet_().getSheetByName(CHOKUEI_SHEET);
+  if (!sh || sh.getLastRow() < 2) return null;
+  var vals = sh.getDataRange().getValues();
+  var head = vals[0], dates = [], i, j;
+  for (j = 4; j < head.length; j++) dates.push(normDate_(head[j]));
+  var items = [];
+  for (i = 1; i < vals.length; i++) {
+    var r = vals[i];
+    if (!r[0] || !r[2]) continue;
+    var q = {}, any = false;
+    for (j = 0; j < dates.length; j++) {
+      var v = r[j + 4];
+      if (v !== '' && v !== null && !isNaN(Number(v)) && Number(v) !== 0) { q[dates[j]] = Number(v); any = true; }
+    }
+    if (any) items.push({ store: String(r[0]), cat: String(r[1] || ''), item: String(r[2]), unit: String(r[3] || ''), q: q });
+  }
+  return { dates: dates, items: items };
 }
