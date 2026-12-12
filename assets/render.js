@@ -271,10 +271,11 @@
 
 
   // ---------- 直営（期間限定）：年末年始の直営店納品一覧 ----------
+  var CHOKUEI_FROM = '2026-12-24';    // この日からタブが出る
   var CHOKUEI_UNTIL = '2027-01-07';   // この日を過ぎるとタブが自動で消える
   var CK_STORES = ['JR川越店', '川越店', '西武店', '浦和店', '池袋'];
   var CK_CATS = ['原料肉（本・kg）', 'しゃぶしゃぶ', 'スライス・焼肉', '切り落とし・挽肉', 'セット・切身・ブロック', '焼豚', '内臓・モツ', '味噌漬け', 'ハンバーグ'];
-  function chokueiOn() { return ymd(new Date()) <= CHOKUEI_UNTIL; }
+  function chokueiOn() { var t = ymd(new Date()); return t >= CHOKUEI_FROM && t <= CHOKUEI_UNTIL; }
   function ckDefaultDate(ck) {
     var t = ymd(new Date()), ds = ckDates(ck);
     for (var i = 0; i < ds.length; i++) if (ds[i] >= t) return ds[i];
