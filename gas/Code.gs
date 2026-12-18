@@ -865,6 +865,8 @@ function contactResponse_(p) {
     if (!name) throw new Error('名前を選んでください');
     if (!text) throw new Error('内容を入力してください');
     if (text.length > 1000) throw new Error('内容は1000文字までにしてください');
+    var email = String(p.email || '').trim();
+    if (email && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) throw new Error('メールアドレスの形が正しくありません');
     var members = listContactMembers_();
     var norm = function (v) { return String(v).replace(/[\s　]/g, ''); };
     var hit = members.filter(function (m) { return norm(m) === norm(name); })[0];
@@ -873,7 +875,8 @@ function contactResponse_(p) {
     var cache = CacheService.getScriptCache();
     var dupKey = 'contact_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, hit + '|' + text, Utilities.Charset.UTF_8));
     if (!cache.get(dupKey)) {
-      postContact_(hit, type, text);
+      var posted = postContact_(hit, type, text, !!email);
+      if (email) saveContactThread_(posted.channel, posted.ts, hit, email, type, text);
       cache.put(dupKey, '1', 60);
     }
     result = { ok: true, kind: 'contact' };
@@ -887,7 +890,7 @@ function contactResponse_(p) {
 
 function slackEsc_(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
-function postContact_(name, type, text) {
+function postContact_(name, type, text, wantsMail) {
   var props = PropertiesService.getScriptProperties();
   var token = props.getProperty('SLACK_BOT_TOKEN');
   if (!token) throw new Error('送信の設定ができていません（担当者に連絡してください）');
@@ -895,7 +898,8 @@ function postContact_(name, type, text) {
   var now = Utilities.formatDate(new Date(), 'Asia/Tokyo', 'M/d HH:mm');
   var body = ':memo: *社員への連絡*' + (type ? '【' + type + '】' : '') + '\n' +
     '*' + slackEsc_(name) + '* さんより（' + now + '・MEAT LINK）\n' +
-    slackEsc_(text).split('\n').map(function (l) { return '>' + l; }).join('\n');
+    slackEsc_(text).split('\n').map(function (l) { return '>' + l; }).join('\n') +
+    (wantsMail ? '\n:envelope: *メールでの返事を希望しています。* このスレッドに返信すると、本人にメールで届きます（「【社内】」で始めた返信は送りません）' : '');
   var payload = { channel: channel, text: body, unfurl_links: false };
   var res = slackCall_('chat.postMessage', token, payload);
   if (!res.ok && res.error === 'not_in_channel') {
@@ -906,6 +910,125 @@ function postContact_(name, type, text) {
     Logger.log('社員への連絡の投稿に失敗：' + JSON.stringify(res));
     throw new Error('Slackに送れませんでした（' + res.error + '）。担当者に連絡してください');
   }
+  return { channel: res.channel || channel, ts: res.ts };
+}
+
+// ============================================================
+//  社員への連絡：Slackのスレッド返信 → 本人へメール
+//  （5分おきのトリガーで #102 のスレッドを確認する。初回は setupContactReplies を実行）
+// ============================================================
+var CONTACT_SHEET = 'contact_mail';
+var CONTACT_DAYS = 30;          // 送信から何日間、返信をメールで届けるか
+var CONTACT_INTERNAL = /^\s*【社内】/; // この印で始まる返信はメールしない
+
+function contactSheet_() {
+  var ss = spreadsheet_();
+  var sh = ss.getSheetByName(CONTACT_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(CONTACT_SHEET);
+    sh.getRange(1, 1, 1, 9).setValues([['送信日時', 'チャンネル', 'Slack ts', '名前', 'メール', '種類', '内容', '最後に送った返信ts', 'メール送信数']]);
+    sh.setFrozenRows(1);
+    sh.hideSheet();
+  }
+  return sh;
+}
+
+function saveContactThread_(channel, ts, name, email, type, text) {
+  contactSheet_().appendRow([new Date(), channel, "'" + ts, name, email, type, text, "'" + ts, 0]);
+}
+
+function checkContactReplies() {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return;
+  try {
+    var token = PropertiesService.getScriptProperties().getProperty('SLACK_BOT_TOKEN');
+    if (!token) return;
+    var sh = contactSheet_();
+    var last = sh.getLastRow();
+    if (last < 2) return;
+    var rows = sh.getRange(2, 1, last - 1, 9).getValues();
+    var limit = Date.now() - CONTACT_DAYS * 864e5;
+    var names = {};
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      if (!row[4] || new Date(row[0]).getTime() < limit) continue;
+      var channel = String(row[1]), ts = String(row[2]), lastTs = String(row[7] || ts);
+      var res = slackGet_('conversations.replies', token, { channel: channel, ts: ts, oldest: lastTs, limit: 100 });
+      if (!res.ok) { Logger.log('返信の確認に失敗：' + JSON.stringify(res)); continue; }
+      var msgs = (res.messages || []).filter(function (m) {
+        return m.ts !== ts && Number(m.ts) > Number(lastTs) && !m.bot_id && !m.subtype && m.user;
+      });
+      var sent = Number(row[8]) || 0, newLast = lastTs;
+      msgs.forEach(function (m) {
+        newLast = m.ts;
+        var body = slackToPlain_(m.text, token, names);
+        if (!body || CONTACT_INTERNAL.test(body)) return;
+        var who = slackUserName_(m.user, token, names);
+        sendContactMail_(row, who, body);
+        sent++;
+        slackCall_('chat.postMessage', token, {
+          channel: channel, thread_ts: ts,
+          text: ':white_check_mark: ' + row[3] + ' さんにメールで送りました' + (who ? '（' + who + ' さんの返信）' : '')
+        });
+      });
+      if (newLast !== lastTs) {
+        sh.getRange(i + 2, 8, 1, 2).setValues([["'" + newLast, sent]]);
+      }
+    }
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function sendContactMail_(row, who, reply) {
+  var name = String(row[3]), when = Utilities.formatDate(new Date(row[0]), 'Asia/Tokyo', 'M月d日 HH:mm');
+  var body = name + ' さん\n\n' +
+    'MEAT LINK「社員への連絡」で送っていただいた内容に、' + (who ? who + ' さん' : '社員') + 'から返事がありました。\n\n' +
+    '―――― 返事 ――――\n' + reply + '\n\n' +
+    '―――― あなたが送った内容（' + when + (row[5] ? '・' + row[5] : '') + '）――――\n' + row[6] + '\n\n' +
+    '※このメールに返信しても届きません。続きはMEAT LINKの「社員への連絡」から送ってください。\n' +
+    (PropertiesService.getScriptProperties().getProperty('APP_URL') || 'https://s-meat.github.io/meat-portal/') + '\n';
+  var opt = { name: 'MEAT LINK（ミートチーム）' };
+  try { MailApp.sendEmail(String(row[4]), '【MEAT LINK】社員への連絡に返事がありました', body, { name: opt.name, noReply: true }); }
+  catch (e) { MailApp.sendEmail(String(row[4]), '【MEAT LINK】社員への連絡に返事がありました', body, opt); }
+}
+
+function slackGet_(method, token, params) {
+  var q = Object.keys(params).map(function (k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
+  var r = UrlFetchApp.fetch('https://slack.com/api/' + method + '?' + q, {
+    headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true
+  });
+  try { return JSON.parse(r.getContentText()); } catch (e) { return { ok: false, error: 'http_' + r.getResponseCode() }; }
+}
+
+function slackUserName_(id, token, cache) {
+  if (!id) return '';
+  if (cache[id] !== undefined) return cache[id];
+  var res = slackGet_('users.info', token, { user: id });
+  var p = res.ok && res.user ? res.user.profile || {} : {};
+  cache[id] = (p.display_name || p.real_name || (res.user && res.user.real_name) || '').trim();
+  return cache[id];
+}
+
+function slackToPlain_(t, token, names) {
+  return String(t || '')
+    .replace(/<@([A-Z0-9]+)(\|[^>]+)?>/g, function (_, id) { var n = slackUserName_(id, token, names); return n ? '@' + n : ''; })
+    .replace(/<(https?:[^|>]+)\|([^>]+)>/g, '$2（$1）')
+    .replace(/<(https?:[^>]+)>/g, '$1')
+    .replace(/<#[A-Z0-9]+\|([^>]+)>/g, '#$1')
+    .replace(/<![^>]*>/g, '')
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .trim();
+}
+
+/** 初回だけエディタで実行：5分おきに返信を確認するトリガーを作る（メール送信の許可も求められます） */
+function setupContactReplies() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'checkContactReplies') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('checkContactReplies').timeBased().everyMinutes(5).create();
+  contactSheet_();
+  Logger.log('設定しました。メール送信の残り回数（今日）：' + MailApp.getRemainingDailyQuota());
 }
 
 function slackCall_(method, token, payload) {

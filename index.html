@@ -81,6 +81,9 @@
       <h2 style="margin-top:18px"><span class="num">03</span>内容</h2>
       <textarea id="cText" class="c-input" rows="6" maxlength="1000" placeholder="例）〇〇のラベルが少なくなっています／△△のやり方がわからないので教えてほしいです"></textarea>
       <div class="muted" style="text-align:right;font-size:12px"><span id="cCount">0</span> / 1000</div>
+      <h2 style="margin-top:14px"><span class="num">04</span>返事がほしいとき<span class="muted" style="font-weight:400">（入れなくてもOK）</span></h2>
+      <input id="cEmail" class="c-input" type="email" inputmode="email" autocomplete="email" placeholder="メールアドレス（例：yamada@example.com）">
+      <p class="muted" style="margin:6px 0 0;font-size:12px">入れておくと、社員からの返事がこのメールアドレスに届きます。アドレスは社員には表示されません。</p>
       <button class="btn primary" id="cSend" style="width:100%;margin-top:10px">送信する</button>
       <div id="cMsg"></div>
     </div>
@@ -88,7 +91,7 @@
   <form id="cForm" method="post" target="cFrame" style="display:none">
     <input type="hidden" name="kind" value="contact">
     <input type="hidden" name="key"><input type="hidden" name="name">
-    <input type="hidden" name="type"><input type="hidden" name="text">
+    <input type="hidden" name="type"><input type="hidden" name="text"><input type="hidden" name="email">
   </form>
   <iframe name="cFrame" style="display:none" title="送信用"></iframe>
 </main>
@@ -243,6 +246,7 @@
     jsonp(CFG.GAS_URL + '?action=members').then(function (r) {
       if (!r || !r.ok) throw new Error(r && r.error || '読み込めませんでした');
       var me = store.get('contactName');
+      try { document.getElementById('cEmail').value = store.get('contactEmail') || ''; } catch (e) {}
       cName.innerHTML = '<option value="">名前を選んでください</option>' + r.members.map(function (n) {
         return '<option' + (n === me ? ' selected' : '') + '>' + PlanView.esc(n) + '</option>';
       }).join('');
@@ -271,7 +275,7 @@
     if (d.ok) {
       cText.value = ''; document.getElementById('cCount').textContent = '0';
       cType = ''; [].forEach.call(document.querySelectorAll('#cType button'), function (x) { x.setAttribute('aria-selected', 'false'); });
-      cMsg('ok', '<b>送信しました。</b>社員が確認します。ありがとうございます！');
+      cMsg('ok', '<b>送信しました。</b>社員が確認します。ありがとうございます！' + (document.getElementById('cEmail').value.trim() ? '<br>返事はメールで届きます。' : ''));
     } else {
       cMsg('err', '送信できませんでした：' + PlanView.esc(d.error || ''));
     }
@@ -282,9 +286,12 @@
     if (!name) { cMsg('err', '名前を選んでください'); return; }
     if (!text) { cMsg('err', '内容を入力してください'); return; }
     store.set('contactName', name);
+    var email = document.getElementById('cEmail').value.trim();
+    if (email && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) { cMsg('err', 'メールアドレスの形を確認してください（空のままでも送れます）'); return; }
+    store.set('contactEmail', email);
     var f = document.getElementById('cForm');
     f.action = CFG.GAS_URL;
-    var el = f.elements; el.key.value = store.get('key'); el.name.value = name; el.type.value = cType; el.text.value = text;
+    var el = f.elements; el.key.value = store.get('key'); el.name.value = name; el.type.value = cType; el.text.value = text; el.email.value = email;
     var btn = document.getElementById('cSend');
     btn.disabled = true; btn.textContent = '送信中…';
     cMsg('', '');
