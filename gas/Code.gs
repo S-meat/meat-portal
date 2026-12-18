@@ -9,6 +9,7 @@
  *   APP_URL           … 共有アプリのURL（Slack投稿のリンク用）
  *   UPDATE_NOTIFY     … 取り込み時の更新通知を止めるときだけ 0 にする（未設定＝通知する）
  *   CONTACT_CHANNEL   … 「社員への連絡」の投稿先チャンネルID（未設定は #102 = C03M65XJAFM）
+ *   CONTACT_CC        … 「社員への連絡」の返事メールのCC（未設定は cut@saiboku.co.jp。送らないときは - ）
  *   SHIFT_SHEET_ID    … 名前の一覧を読むシフト表（未設定は 希望休アプリと同じスプレッドシート）
  *   SLACK_DAY_OFFSET  … 6:50の投稿で何日後の予定を出すか（0=当日 / 1=翌日、未設定は0）
  *   VIEW_KEY          … 閲覧用の合言葉（アプリを開くときに入力。未設定なら合言葉なしで開ける）
@@ -988,8 +989,10 @@ function sendContactMail_(row, who, reply) {
     '―――― あなたが送った内容（' + when + (row[5] ? '・' + row[5] : '') + '）――――\n' + row[6] + '\n\n' +
     '※このメールに返信しても届きません。続きはMEAT LINKの「社員への連絡」から送ってください。\n' +
     (PropertiesService.getScriptProperties().getProperty('APP_URL') || 'https://s-meat.github.io/meat-portal/') + '\n';
+  var cc = PropertiesService.getScriptProperties().getProperty('CONTACT_CC') || 'cut@saiboku.co.jp';
   var opt = { name: 'MEAT LINK（ミートチーム）' };
-  try { MailApp.sendEmail(String(row[4]), '【MEAT LINK】社員への連絡に返事がありました', body, { name: opt.name, noReply: true }); }
+  if (cc && cc !== '-') opt.cc = cc;
+  try { MailApp.sendEmail(String(row[4]), '【MEAT LINK】社員への連絡に返事がありました', body, { name: opt.name, cc: opt.cc, noReply: true }); }
   catch (e) { MailApp.sendEmail(String(row[4]), '【MEAT LINK】社員への連絡に返事がありました', body, opt); }
 }
 
