@@ -63,7 +63,7 @@ function doPost(e) {
   // 親ページ（抽出アプリ）へ結果を通知
   var html = '<script>try{window.top.postMessage(' + JSON.stringify({ meatPortal: result }) +
     ',"*");}catch(e){}</script>' + (result.ok ? '保存しました' : 'エラー：' + result.error);
-  return HtmlService.createHtmlOutput(html);
+  return HtmlService.createHtmlOutput(html).setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
 // ============================================================
@@ -91,6 +91,10 @@ function doGet(e) {
       body = { ok: true, gift: loadGift_() };
     } else if (action === 'chokuei') {
       body = { ok: true, chokuei: loadChokuei_() };
+    } else if (action === 'result') {
+      // 送信結果の確認（画面に結果が届かなかったときの予備）
+      var saved = CacheService.getScriptCache().get('res_' + String(p.reqId || '').slice(0, 64));
+      body = saved ? JSON.parse(saved) : { ok: false, pending: true };
     } else if (action === 'members') {
       body = { ok: true, members: listContactMembers_() };
     } else if (action === 'notes') {
@@ -872,21 +876,24 @@ function contactResponse_(p) {
     var norm = function (v) { return String(v).replace(/[\s　]/g, ''); };
     var hit = members.filter(function (m) { return norm(m) === norm(name); })[0];
     if (!hit) throw new Error('名前が一覧にありません。選び直してください');
-    // 二重送信防止（同じ人・同じ内容を1分以内に受けたら投稿しない）
+    // 二重送信防止（同じ人・同じ内容を10分以内に受けたら投稿しない）
     var cache = CacheService.getScriptCache();
     var dupKey = 'contact_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, hit + '|' + text, Utilities.Charset.UTF_8));
     if (!cache.get(dupKey)) {
       var posted = postContact_(hit, type, text, !!email);
       if (email) saveContactThread_(posted.channel, posted.ts, hit, email, type, text);
-      cache.put(dupKey, '1', 60);
+      cache.put(dupKey, '1', 600);
     }
     result = { ok: true, kind: 'contact' };
   } catch (err) {
     result = { ok: false, kind: 'contact', error: String(err && err.message || err) };
   }
+  if (p.reqId) {
+    try { CacheService.getScriptCache().put('res_' + String(p.reqId).slice(0, 64), JSON.stringify(result), 1800); } catch (e2) {}
+  }
   var html = '<script>try{window.top.postMessage(' + JSON.stringify({ meatPortal: result }) +
     ',"*");}catch(e){}</script>' + (result.ok ? '送信しました' : 'エラー：' + result.error);
-  return HtmlService.createHtmlOutput(html);
+  return HtmlService.createHtmlOutput(html).setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
 function slackEsc_(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }

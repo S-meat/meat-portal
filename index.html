@@ -91,7 +91,7 @@
   <form id="cForm" method="post" target="cFrame" style="display:none">
     <input type="hidden" name="kind" value="contact">
     <input type="hidden" name="key"><input type="hidden" name="name">
-    <input type="hidden" name="type"><input type="hidden" name="text"><input type="hidden" name="email">
+    <input type="hidden" name="type"><input type="hidden" name="text"><input type="hidden" name="email"><input type="hidden" name="reqId">
   </form>
   <iframe name="cFrame" style="display:none" title="送信用"></iframe>
 </main>
@@ -269,7 +269,8 @@
     cDone(d);
   });
   function cDone(d) {
-    clearTimeout(cWaiting); cWaiting = null;
+    if (!cWaiting) return;
+    clearTimeout(cWaiting.timer); cWaiting = null;
     var btn = document.getElementById('cSend');
     btn.disabled = false; btn.textContent = '送信する';
     if (d.ok) {
@@ -295,9 +296,24 @@
     var btn = document.getElementById('cSend');
     btn.disabled = true; btn.textContent = '送信中…';
     cMsg('', '');
-    cWaiting = setTimeout(function () {
-      cDone({ ok: false, error: '返事がありません。電波の良い場所でもう一度お試しください（届いている場合もあります）' });
-    }, 20000);
+    // 結果は画面（postMessage）で受け取る。届かないときはサーバーに残した結果を確認しに行く
+    var reqId = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    el.reqId.value = reqId;
+    var started = Date.now();
+    cWaiting = { timer: null };
+    function poll() {
+      if (!cWaiting) return;
+      if (Date.now() - started > 60000) {
+        cDone({ ok: false, error: '送信できたか確認できませんでした。届いている場合もあるので、少し時間をおいてから送り直してください（同じ内容は10分間、二重には届きません）' });
+        return;
+      }
+      jsonp(CFG.GAS_URL + '?action=result&reqId=' + encodeURIComponent(reqId)).then(function (r) {
+        if (!cWaiting) return;
+        if (r && r.kind === 'contact') cDone(r);
+        else cWaiting.timer = setTimeout(poll, 3000);
+      }).catch(function () { if (cWaiting) cWaiting.timer = setTimeout(poll, 3000); });
+    }
+    cWaiting.timer = setTimeout(poll, 4000);
     f.submit();
   };
 
