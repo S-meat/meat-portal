@@ -244,7 +244,7 @@ table.gift{border-collapse:separate;border-spacing:0;width:100%;font-size:14px;t
 .ticker-win{flex:1;overflow:hidden;white-space:nowrap;position:relative}
 .ticker-txt{display:inline-block;padding-left:100%;animation:ticker 18s linear infinite}
 @keyframes ticker{from{transform:translateX(0)}to{transform:translateX(-100%)}}
-@media (prefers-reduced-motion:reduce){.ticker-txt{animation:none;padding-left:0}}
+@media (prefers-reduced-motion:reduce){.ticker-win{white-space:normal}.ticker-txt{animation:none;padding-left:0}}
 
 /* 取り込み画面：読み込んだファイル */
 .loaded{display:grid;gap:6px;margin-top:10px}
@@ -305,7 +305,7 @@ table.ck{table-layout:auto}
 .rc.yu,.roster td.yu{background:#dcfce7;color:#15803d}
 .rc.tm,.roster td.tm{color:#b45309}
 .r-card{padding-left:0;padding-right:0}
-.r-scroll{overflow:auto;max-height:max(340px,calc(100vh - 250px));max-height:max(340px,calc(100dvh - 180px));-webkit-overflow-scrolling:touch;border-top:1px solid var(--line)}
+.r-scroll{overflow:auto;max-height:max(340px,calc(100vh - 250px));max-height:max(340px,calc(100dvh - 180px));-webkit-overflow-scrolling:touch;box-shadow:inset 0 1px 0 var(--line)}
 .r-card>p{padding:0 14px}
 table.roster{border-collapse:separate;border-spacing:0;font-size:12px}
 .roster th,.roster td{border-right:1px solid var(--line);border-bottom:1px solid var(--line);text-align:center;padding:0;height:32px;min-width:34px;max-width:34px;white-space:nowrap}
@@ -331,3 +331,25 @@ table.roster{border-collapse:separate;border-spacing:0;font-size:12px}
 
 .roster thead th.nm{padding-top:0}
 .roster tbody th.nm{white-space:normal;line-height:1.15}
+
+/* 連休（5連続） */
+.rc.ren,.roster td.ren{background:#e9d5ff;color:#6b21a8}
+.roster td.ren span{font-size:11px;letter-spacing:-.04em}
+
+/* ---------- お正月デザイン（html.newyear が付いている間だけ） ---------- */
+.ny{max-width:980px;margin:0 auto;padding:14px 14px 0}
+.ny[hidden]{display:none}
+.ny-in{position:relative;height:112px;border-radius:var(--radius);overflow:hidden;border:2px solid #d9a93a}
+.ny-art{position:absolute;right:0;top:0;height:100%;width:100%;display:block}
+.ny-txt{position:absolute;left:18px;top:0;bottom:12px;display:flex;flex-direction:column;justify-content:center;color:#fff;text-shadow:0 1px 3px rgba(90,0,10,.6)}
+.ny-txt b{font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;font-size:30px;letter-spacing:.12em;line-height:1.2}
+.ny-txt span{font-size:12px;font-weight:600;margin-top:5px}
+.newyear{--bg:#fff6ea;--soft:#f8e4d3;--line:#eedcc8}
+.newyear .app-head{border-bottom:3px solid #c9252d;box-shadow:0 2px 0 #e0b04a}
+.newyear #tabs button[aria-selected="true"]{background:#c9252d;color:#fff}
+.newyear .ticker{background:#fff;border-color:#c9252d}
+.newyear .ticker-tag{background:#c9252d}
+@media (max-width:640px){.ny-in{height:96px}.ny-txt b{font-size:26px}.ny-txt span{font-size:11px}}
+
+/* 日付行の上に下の行がはみ出さないように */
+.roster thead th{top:-1px;box-shadow:0 -4px 0 #fff}
