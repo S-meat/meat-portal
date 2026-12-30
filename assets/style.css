@@ -305,16 +305,17 @@ table.ck{table-layout:auto}
 .rc.yu,.roster td.yu{background:#dcfce7;color:#15803d}
 .rc.tm,.roster td.tm{color:#b45309}
 .r-card{padding-left:0;padding-right:0}
-.r-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.r-scroll{overflow:auto;max-height:max(340px,calc(100vh - 250px));max-height:max(340px,calc(100dvh - 180px));-webkit-overflow-scrolling:touch;border-top:1px solid var(--line)}
+.r-card>p{padding:0 14px}
 table.roster{border-collapse:separate;border-spacing:0;font-size:12px}
 .roster th,.roster td{border-right:1px solid var(--line);border-bottom:1px solid var(--line);text-align:center;padding:0;height:32px;min-width:34px;max-width:34px;white-space:nowrap}
-.roster thead th{position:sticky;top:0;background:#fff;font-weight:700;font-size:12px;line-height:1.1;z-index:2}
+.roster thead th{height:42px;padding-top:7px;position:sticky;top:0;background:#fff;font-weight:700;font-size:12px;line-height:1.1;z-index:2}
 .roster thead th small{display:block;font-size:10px;font-weight:400;color:var(--sub)}
 .roster th.sat,.roster th.sat small{color:#1d4ed8}.roster th.sun,.roster th.sun small{color:#b42318}
-.roster th.ev{background-image:radial-gradient(circle,#f59e0b 2.5px,transparent 3px);background-size:8px 8px;background-repeat:no-repeat;background-position:50% 1px}
+.roster th.ev{background-image:radial-gradient(circle,#f59e0b 2.5px,transparent 3px);background-size:8px 8px;background-repeat:no-repeat;background-position:50% 2px}
 .roster th.today{background:#111;color:#fff}.roster th.today small{color:#ddd}
 .roster td[data-today]{box-shadow:inset 2px 0 0 #111,inset -2px 0 0 #111}
-.roster th.nm{position:sticky;left:0;z-index:3;background:#fff;text-align:left;padding:0 8px 0 12px;min-width:84px;max-width:84px;font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.roster th.nm{position:sticky;left:0;z-index:3;background:#fff;text-align:left;padding:0 4px 0 10px;min-width:98px;max-width:98px;font-size:12px;letter-spacing:-.02em;font-weight:600;overflow:hidden;text-overflow:ellipsis}
 .roster thead th.nm{z-index:4;font-size:13px}
 .roster td span{display:block;font-weight:700}
 .roster td.tm span{font-size:10px;line-height:1.1;font-weight:600;letter-spacing:-.04em}
@@ -327,3 +328,6 @@ table.roster{border-collapse:separate;border-spacing:0;font-size:12px}
 .r-ev{margin:0;padding:0;list-style:none;font-size:14px}
 .r-ev li{padding:6px 0;border-bottom:1px solid var(--line)}
 .r-ev li b{display:inline-block;min-width:76px;margin-right:6px}
+
+.roster thead th.nm{padding-top:0}
+.roster tbody th.nm{white-space:normal;line-height:1.15}
