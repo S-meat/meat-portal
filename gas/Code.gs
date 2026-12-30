@@ -95,6 +95,8 @@ function doGet(e) {
       // 送信結果の確認（画面に結果が届かなかったときの予備）
       var saved = CacheService.getScriptCache().get('res_' + String(p.reqId || '').slice(0, 64));
       body = saved ? JSON.parse(saved) : { ok: false, pending: true };
+    } else if (action === 'shift') {
+      body = getShiftTable_(p.month || '');
     } else if (action === 'members') {
       body = { ok: true, members: listContactMembers_() };
     } else if (action === 'notes') {
@@ -1115,4 +1117,80 @@ function loadChokuei_() {
     if (any) items.push({ store: String(r[0]), cat: String(r[1] || ''), item: String(r[2]), unit: String(r[3] || ''), q: q });
   }
   return { dates: dates, items: items };
+}
+
+// ============================================================
+//  シフト表（希望休アプリと同じスプレッドシートの月タブを読み取り専用で配信）
+//    ?action=shift&month=YYYY-MM  （省略時は今月）
+// ============================================================
+function getShiftTable_(ym) {
+  var now = new Date();
+  var m = /^(\d{4})-(\d{1,2})$/.exec(ym || '');
+  var y = m ? Number(m[1]) : now.getFullYear(), mo = m ? Number(m[2]) : now.getMonth() + 1;
+  var title = y + '年' + mo + '月';
+  var cache = CacheService.getScriptCache(), ck = 'shift_' + y + '_' + mo;
+  var hit = cache.get(ck);
+  if (hit) return JSON.parse(hit);
+  var ss = SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SHIFT_SHEET_ID') || DEFAULT_SHIFT_SHEET_ID);
+  var sh = ss.getSheetByName(title);
+  if (!sh) return { ok: false, month: y + '-' + ('0' + mo).slice(-2), error: title + 'のシフト表はまだありません' };
+  var lastRow = Math.min(sh.getLastRow(), 130), lastCol = Math.min(sh.getLastColumn(), 60);
+  var v = sh.getRange(1, 1, lastRow, lastCol).getDisplayValues();
+  var norm = function (x) { return String(x).replace(/[\s　]/g, ''); };
+
+  // 日付の見出し行：当月1日〜月末が並んでいる行を探す
+  var hr = -1, c1 = -1, cN = -1;
+  for (var r = 0; r < Math.min(12, v.length) && hr < 0; r++) {
+    for (var c = 0; c < v[r].length; c++) {
+      if (String(v[r][c]).trim() === '1') {
+        var k = c, d = 1;
+        while (k + 1 < v[r].length && Number(v[r][k + 1]) === d + 1) { k++; d++; }
+        if (d >= 28) { hr = r; c1 = c; cN = k; break; }
+      }
+    }
+  }
+  if (hr < 0) return { ok: false, error: title + 'の日付の行が見つかりません' };
+  var labelCol = c1;   // 名前の列：日付列より左で、名前が入っている列
+  var members = {};
+  try {
+    var ms = ss.getSheetByName('希望休メンバー');
+    if (ms) ms.getRange(2, 2, Math.max(ms.getLastRow() - 1, 1), 1).getDisplayValues().forEach(function (x) { if (norm(x[0])) members[norm(x[0])] = 1; });
+  } catch (e) {}
+  // 見出し行より左の列で、メンバー名が一番多く見つかる列を名前の列にする
+  var best = -1, bestN = 0;
+  for (var col = 0; col < c1; col++) {
+    var n = 0;
+    for (var rr = hr + 1; rr < v.length; rr++) if (members[norm(v[rr][col])]) n++;
+    if (n > bestN) { bestN = n; best = col; }
+  }
+  labelCol = best >= 0 ? best : c1 - 1;
+
+  var days = [];
+  for (var cc = c1; cc <= cN; cc++) days.push({ d: Number(v[hr][cc]), w: String((v[hr + 1] || [])[cc] || '').trim() });
+  var rows = [], events = [], count = [], gap = false;
+  for (var i = hr + 2; i < v.length; i++) {
+    var label = String(v[i][labelCol] || '').trim();
+    var nl = norm(label);
+    if (!nl) continue;
+    var cells = [];
+    for (var j = c1; j <= cN; j++) cells.push(String(v[i][j] || '').replace(/\r/g, '').trim());
+    if (nl === '出勤人数') { count = cells; continue; }
+    if (nl === norm(title)) { events = cells; continue; }
+    if (members[nl]) {
+      rows.push({ name: label.replace(/[\s　]+/g, '　'), cells: cells, sep: gap && rows.length > 0 });
+      gap = false;
+    } else if (rows.length) {
+      gap = true;   // 小計・計画などの行：グループの区切りとして扱う
+    }
+  }
+  var body = { ok: true, month: y + '-' + ('0' + mo).slice(-2), title: title, days: days, rows: rows, count: count, events: events,
+    updatedAt: new Date().toISOString() };
+  try { cache.put(ck, JSON.stringify(body), 300); } catch (e) {}
+  return body;
+}
+
+/** エディタで実行して確認する */
+function testShiftTable() {
+  var t = getShiftTable_('');
+  Logger.log(t.ok ? t.title + '：' + t.rows.length + '人、' + t.days.length + '日。先頭 ' + t.rows[0].name + ' ' + t.rows[0].cells.slice(0, 7).join('|') : t.error);
 }

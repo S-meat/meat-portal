@@ -29,6 +29,7 @@
     <button role="tab" data-tab="share"><span class="long">本日の共有</span><span class="short">本日の共有</span></button>
     <button role="tab" data-tab="contact"><span class="long">社員への連絡</span><span class="short">社員へ連絡</span></button>
     <button role="tab" data-tab="kaizen">現場改善</button>
+    <button role="tab" data-tab="roster">シフト表</button>
     <button role="tab" data-tab="shift">シフト変更</button>
     <button role="tab" data-tab="kyuka">希望休</button>
   </nav>
@@ -63,6 +64,24 @@
 </main>
 
 <!-- 社員への連絡（パート・アルバイト → Slack #102） -->
+<!-- シフト表（今月・来月、読み取りのみ） -->
+<main class="view" id="view-roster">
+  <div class="wrap">
+    <div class="card">
+      <div class="toolbar" style="flex-wrap:wrap;gap:8px">
+        <h2 style="margin:0"><span class="num">SHIFT</span>シフト表</h2>
+        <div class="seg small" id="rMonth" style="max-width:220px;flex:1"></div>
+      </div>
+      <div class="r-me">
+        <label class="muted" for="rMe">自分の名前</label>
+        <select id="rMe" class="c-input"><option value="">選ぶと自分の行が上に出ます</option></select>
+      </div>
+      <div class="r-legend"><span class="rc off">休</span>公休 <span class="rc kibo">希</span>希望休 <span class="rc yu">有</span>有給 <span class="rc tm">8:30～</span>時間 <span class="rc">　</span>通常出勤</div>
+    </div>
+    <div id="rBody"><div class="card"><div class="empty">読み込み中…</div></div></div>
+  </div>
+</main>
+
 <main class="view" id="view-contact">
   <div class="wrap">
     <div class="card">
@@ -107,8 +126,8 @@
 (function () {
   'use strict';
   var CFG = window.PORTAL_CONFIG || {};
-  var TABS = ['plan', 'share', 'contact', 'kaizen', 'shift', 'kyuka'];
-  var PAGE_TABS = { plan: 1, share: 1, contact: 1 };
+  var TABS = ['plan', 'share', 'contact', 'kaizen', 'roster', 'shift', 'kyuka'];
+  var PAGE_TABS = { plan: 1, share: 1, contact: 1, roster: 1 };
   var store = {
     get: function (k) { try { return localStorage.getItem('meatPortal.' + k) || ''; } catch (e) { return ''; } },
     set: function (k, v) { try { localStorage.setItem('meatPortal.' + k, v); } catch (e) {} }
@@ -133,6 +152,7 @@
     if (!PAGE_TABS[name]) loadFrame(document.getElementById('view-' + name));
     if (name === 'share' && !shareLoaded) loadShare('');
     if (name === 'contact') loadMembers();
+    if (name === 'roster') loadRoster(rosterMonth);
     if (location.hash.slice(1) !== name) history.replaceState(null, '', '#' + name);
     syncHead();
   }
@@ -235,6 +255,82 @@
       window.scrollTo(0, 0);
     };
   })();
+
+  // ---------- シフト表 ----------
+  function ymOf(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2); }
+  var rNow = new Date(), rosterMonths = [ymOf(rNow), ymOf(new Date(rNow.getFullYear(), rNow.getMonth() + 1, 1))];
+  var rosterMonth = rosterMonths[0], rosterCache = {}, rosterLast = null;
+  (function () {
+    var seg = document.getElementById('rMonth');
+    seg.innerHTML = rosterMonths.map(function (m, i) {
+      return '<button type="button" data-m="' + m + '">' + (i ? '来月' : '今月') + '（' + Number(m.slice(5)) + '月）</button>';
+    }).join('');
+    seg.onclick = function (e) {
+      var b = e.target.closest('button[data-m]');
+      if (b) loadRoster(b.getAttribute('data-m'));
+    };
+    document.getElementById('rMe').onchange = function () {
+      store.set('rosterMe', this.value);
+      if (rosterLast) drawRoster(rosterLast);
+    };
+  })();
+  function loadRoster(m) {
+    rosterMonth = m;
+    [].forEach.call(document.querySelectorAll('#rMonth button'), function (b) { b.setAttribute('aria-selected', b.getAttribute('data-m') === m); });
+    var body = document.getElementById('rBody');
+    if (rosterCache[m]) { drawRoster(rosterCache[m]); return; }
+    body.innerHTML = '<div class="card"><div class="empty">読み込み中…</div></div>';
+    jsonp(CFG.GAS_URL + '?action=shift&month=' + m).then(function (r) {
+      if (!r || !r.ok) throw new Error(r && r.error || '読み込めませんでした');
+      rosterCache[m] = r;
+      if (rosterMonth === m) drawRoster(r);
+    }).catch(function (err) {
+      if (rosterMonth === m) body.innerHTML = '<div class="card"><div class="empty">' + PlanView.esc(err.message || '読み込めませんでした') + '</div></div>';
+    });
+  }
+  function rCell(v) {
+    var t = String(v || '').replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+      .replace(/：/g, ':').replace(/\s*\n\s*/g, ' ').trim();
+    if (!t) return '<td></td>';
+    var cls = /^休/.test(t) ? 'off' : t === '希' ? 'kibo' : /^有/.test(t) ? 'yu' : /\d:\d/.test(t) ? 'tm' : 'etc';
+    var parts = t.split(/\s+/).filter(Boolean);
+    return '<td class="' + cls + '" title="' + PlanView.esc(t) + '"><span>' + parts.map(PlanView.esc).join('<br>') + '</span></td>';
+  }
+  function drawRoster(t) {
+    rosterLast = t;
+    var esc = PlanView.esc;
+    var sel = document.getElementById('rMe');
+    var me = store.get('rosterMe') || store.get('contactName') || '';
+    var norm = function (x) { return String(x).replace(/[\s　]/g, ''); };
+    sel.innerHTML = '<option value="">選ぶと自分の行が上に出ます</option>' + t.rows.map(function (r) {
+      return '<option' + (norm(r.name) === norm(me) ? ' selected' : '') + '>' + esc(r.name) + '</option>';
+    }).join('');
+    me = sel.value;
+    var today = new Date(), isThis = t.month === ymOf(today), td = today.getDate();
+    var head = '<tr><th class="nm">' + Number(t.month.slice(5)) + '月</th>' + t.days.map(function (d) {
+      var c = (d.w === '土' ? ' sat' : d.w === '日' ? ' sun' : '') + (isThis && d.d === td ? ' today' : '') + (t.events[d.d - 1] ? ' ev' : '');
+      return '<th class="' + c + '" data-d="' + d.d + '">' + d.d + '<small>' + esc(d.w) + '</small></th>';
+    }).join('') + '</tr>';
+    function rowHTML(r, mine) {
+      return '<tr class="' + (r.sep && !mine ? 'sep ' : '') + (norm(r.name) === norm(me) ? 'me' : '') + '"><th class="nm">' + esc(r.name.replace(/　/, ' ')) + '</th>' +
+        r.cells.map(function (v, i) { return rCell(v).replace('<td', '<td' + (isThis && i + 1 === td ? ' data-today="1"' : '')); }).join('') + '</tr>';
+    }
+    var mineRow = t.rows.filter(function (r) { return me && norm(r.name) === norm(me); })[0];
+    var rows = (mineRow ? rowHTML(mineRow, true) + '<tr class="gap"><td colspan="' + (t.days.length + 1) + '"></td></tr>' : '') +
+      t.rows.map(function (r) { return rowHTML(r, false); }).join('');
+    var cnt = t.count && t.count.some(function (x) { return x; }) ?
+      '<tr class="cnt"><th class="nm">出勤人数</th>' + t.days.map(function (d, i) { return '<td>' + esc(t.count[i] || '') + '</td>'; }).join('') + '</tr>' : '';
+    var evs = t.days.map(function (d, i) { return t.events[i] ? '<li><b>' + Number(t.month.slice(5)) + '/' + d.d + '（' + esc(d.w) + '）</b>' + esc(t.events[i].replace(/\n+/g, '・')) + '</li>' : ''; }).join('');
+    document.getElementById('rBody').innerHTML =
+      '<div class="card r-card"><div class="r-scroll" id="rScroll"><table class="roster"><thead>' + head + '</thead><tbody>' + rows + cnt + '</tbody></table></div>' +
+      '<p class="muted" style="margin:8px 0 0;font-size:12px">横にスクロールできます。日付の上の●は予定のある日です。シフトは変わることがあります（' +
+      esc(new Date(t.updatedAt).getHours() + ':' + ('0' + new Date(t.updatedAt).getMinutes()).slice(-2)) + ' 時点）。</p></div>' +
+      (evs ? '<div class="card"><h2><span class="num">INFO</span>' + Number(t.month.slice(5)) + '月の予定</h2><ul class="r-ev">' + evs + '</ul></div>' : '');
+    if (isThis) {
+      var sc = document.getElementById('rScroll'), th = sc.querySelector('th.today');
+      if (th) sc.scrollLeft = Math.max(0, th.offsetLeft - sc.querySelector('th.nm').offsetWidth - 40);
+    }
+  }
 
   // ---------- 社員への連絡 ----------
   var membersLoaded = false, cType = '', cWaiting = null;
